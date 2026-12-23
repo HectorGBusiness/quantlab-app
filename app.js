@@ -1,0 +1,293 @@
+'use strict';
+const $ = s => document.querySelector(s);
+// Todo texto que venga de fuera (nombres de monedas, titulares) se escapa siempre
+class Html { constructor(s) { this.s = s; } }
+const esc = v => v == null ? '' : String(v).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const val = v => v instanceof Html ? v.s : Array.isArray(v) ? v.map(val).join('') : v === false ? '' : esc(v);
+const h = (p, ...v) => new Html(p.reduce((a, s, i) => a + s + (i < v.length ? val(v[i]) : ''), ''));
+
+const nf = (d, min = d) => new Intl.NumberFormat('es-ES', {maximumFractionDigits: d, minimumFractionDigits: min, useGrouping: 'always'});
+function num(x) {
+  if (x == null) return '—';
+  const a = Math.abs(x);
+  if (a && a < 0.01) return new Intl.NumberFormat('es-ES', {maximumSignificantDigits: 4}).format(x);
+  return nf(a >= 10000 ? 0 : a >= 10 ? 2 : 4, a >= 10000 ? 0 : 2).format(x);
+}
+const usd = (x, d = 2) => x == null ? '—' : nf(d).format(x) + ' $';
+const usdS = x => x == null ? '—' : (x > 0 ? '+' : x < 0 ? '−' : '') + usd(Math.abs(x));
+const pct = (x, d = 2) => x == null ? '—' : (x > 0 ? '+' : x < 0 ? '−' : '') + nf(d).format(Math.abs(x) * 100) + ' %';
+const cls = x => x > 0 ? 'up' : x < 0 ? 'dn' : 'mu';
+const grande = x => x == null ? '—' : new Intl.NumberFormat('es-ES', {notation: 'compact', maximumFractionDigits: 1}).format(x);
+const fecha = t => typeof t === 'number' ? new Date(t < 1e11 ? t * 1000 : t) : new Date(t);
+const fmtF = o => { const f = new Intl.DateTimeFormat('es-ES', o); return t => t ? f.format(fecha(t)) : '—'; };
+const hora = fmtF({day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'}), dia = fmtF({day: 'numeric', month: 'short', year: 'numeric'});
+function hace(t) { if (!t) return 'sin datos'; const m = (Date.now() - fecha(t)) / 60000; return m < 1.5 ? 'ahora mismo' : m < 90 ? `hace ${Math.round(m)} min` : m < 2880 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} días`; }
+const enc = encodeURIComponent, may = s => s ? s[0].toUpperCase() + s.slice(1) : '';
+
+const I = {inicio: '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>', mercados: '<path d="M4 19V5M4 19h16M8 15l4-5 3 3 5-7"/>', ia: '<path d="M12 3.5l1.9 5.6 5.6 1.9-5.6 1.9L12 18.5l-1.9-5.6L4.500 11l5.600-1.900zM18.500 16v4M16.500 18h4"/>',
+  operaciones: '<path d="M7 4v16M7 4L4 7M7 4l3 3M17 20V4M17 20l-3-3M17 20l3-3"/>', perfil: '<circle cx="12" cy="8.500" r="4"/><path d="M4.500 20c1.200-3.600 4-5 7.500-5s6.300 1.400 7.500 5"/>', avisos: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.500 2h-15zM10 20.500h4"/>',
+  atras: '<path d="M14.500 5L8 12l6.500 7"/>', estrella: '<path d="M12 4l2.500 5.200 5.700.7-4.200 3.900 1.100 5.700L12 16.700l-5.100 2.800L8 13.800 3.800 9.900l5.700-.7z"/>'};
+const svg = n => new Html(`<svg viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`);
+const NAV = {inicio: 'Inicio', mercados: 'Mercados', ia: 'IA', operaciones: 'Operaciones', perfil: 'Perfil'};
+const DENTRO = {m: 'mercados', c: 'mercados', comparar: 'mercados', informe: 'ia', informes: 'ia', salud: 'perfil', avisos: 'inicio'};
+
+// ---------- datos ----------
+class SinSesion extends Error {}
+let sinRed = null, clave = null; // sinRed: hora de los datos guardados que se están viendo
+try { clave = localStorage.getItem('ql-clave'); } catch { }
+const memo = new Map(), guardado = {
+  leer: k => { try { return JSON.parse(localStorage.getItem('ql:' + k)); } catch { return null; } },
+  poner: (k, d) => { try { localStorage.setItem('ql:' + k, JSON.stringify({t: Date.now(), d})); } catch { for (const x of Object.keys(localStorage)) if (x.startsWith('ql:m')) localStorage.removeItem(x); } },
+  borrar: () => { Object.keys(localStorage).filter(k => k.startsWith('ql:')).forEach(k => localStorage.removeItem(k)); memo.clear(); }
+};
+async function pedir(ruta, cuerpo) {
+  const post = cuerpo !== undefined, m = memo.get(ruta);
+  if (!post && m && Date.now() - m.t < 15000) return m.d; // varias pantallas piden lo mismo
+  if (!clave && ruta !== 'vincular') throw new SinSesion();
+  let r;
+  try {
+    r = await fetch(QL.api + ruta, {method: post ? 'POST' : 'GET', headers: {...(clave && ruta !== 'vincular' ? {authorization: 'Bearer ' + clave} : {}), ...(post ? {'content-type': 'application/json'} : {})}, body: post ? JSON.stringify(cuerpo) : undefined, signal: AbortSignal.timeout(25000)});
+    if (r.status >= 500 && !post) throw new TypeError('servidor');
+  } catch {
+    if (post) throw new Error('No hay conexión con el servidor. No se ha cambiado nada.');
+    const g = guardado.leer(ruta); if (!g) throw new Error('No hay conexión y no tengo datos guardados de esta pantalla.');
+    sinRed = Math.max(sinRed || 0, g.t); return g.d;
+  }
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 401 && ruta !== 'vincular') { clave = null; localStorage.removeItem('ql-clave'); guardado.borrar(); throw new SinSesion(); }
+  if (!r.ok) throw new Error(d.error || 'El servidor ha respondido con un error.');
+  if (post) memo.clear(); else { memo.set(ruta, {t: Date.now(), d}); guardado.poner(ruta, d); }
+  return d;
+}
+let tt; const tostada = t => { const e = $('#tostada'); e.textContent = t; e.classList.add('ver'); clearTimeout(tt); tt = setTimeout(() => e.classList.remove('ver'), 3500); };
+const toque = () => { try { navigator.vibrate?.(8); } catch { } };
+// Preferencias de este móvil
+const PREF = {tipo: 'velas', ind: ['vol', 'sma50', 'sma200', 'niv', 'ops'], ocultar: false, ...(() => { try { return JSON.parse(localStorage.getItem('ql-pref')) || {}; } catch { return {}; } })()};
+const pref = o => { Object.assign(PREF, o); try { localStorage.setItem('ql-pref', JSON.stringify(PREF)); } catch { } document.body.classList.toggle('oculto', PREF.ocultar); };
+
+// ---------- piezas ----------
+function chispa(xs) {
+  if (!xs || xs.length < 2) return ''; const a = Math.min(...xs), k = Math.max(...xs) - a || 1;
+  return new Html(`<svg width="58" height="26" viewBox="0 0 62 26" aria-hidden="true"><polyline fill="none" stroke="var(--${xs.at(-1) >= xs[0] ? 'up' : 'dn'})" stroke-width="1.500" stroke-linejoin="round" points="${xs.map((v, i) => `${(i / (xs.length - 1) * 60 + 1).toFixed(1)},${(24 - (v - a) / k * 22).toFixed(1)}`).join(' ')}"/></svg>`);
+}
+const ESTADO = {activa: 'up', pausada: 'or', detenida: 'dn', retirada: ''};
+const PRIO = {critica: ['dn', 'Crítica'], alta: ['or', 'Alta'], media: ['azul', 'Media'], baja: ['', 'Baja'], operacion: ['', 'Operación'], prueba: ['', 'Prueba']};
+const et = (c, t) => h`<span class="et ${c}">${t}</span>`, prio = p => et(...(PRIO[p] || ['', p]));
+const din = (x, f = usd) => h`<span class="priv">${f(x)}</span>`;
+const filaActivo = a => h`<button class="fila" data-ir="m/${enc(a.simbolo)}"><div class="t"><b>${a.nombre}</b><span>${a.abierto ? 'Abierto' : 'Cerrado'} · ${hora(a.hora)}</span></div>${chispa(a.mini)}<div class="n"><b>${num(a.precio)}</b><span class="${cls(a.cambio)}">${pct(a.cambio)}</span></div></button>`;
+const seg = (id, ops, sel, c = '') => h`<div class="seg ${c}" role="group">${ops.map(([k, t]) => h`<button data-s="${id}" data-v="${k}" aria-pressed="${String(Array.isArray(sel) ? sel.includes(k) : k === sel)}">${t}</button>`)}</div>`;
+const sw = (accion, on, nombre, dis) => h`<button class="sw" role="switch" aria-checked="${String(!!on)}" aria-label="${nombre}" data-sw="${accion}" ${dis ? new Html('disabled') : ''}></button>`;
+const linea = (t, s, c, w = true) => h`<div class="fila"><div class="t"><b class="${w ? 'w' : ''}">${t}</b>${s && h`<span>${s}</span>`}</div>${c}</div>`;
+const vacio = t => h`<div class="caja vacio">${t}</div>`;
+const cif = xs => h`<div class="cifras">${xs.filter(Boolean).map(([v, t, c]) => h`<div><b class="${c || ''}">${v}</b><span>${t}</span></div>`)}</div>`;
+function filaOp(o) {
+  const t = {open: 'Compra', close: 'Venta', fail: 'Compra fallida', halt: 'Estrategia detenida'}[o.tipo] || o.tipo, d = o.porque;
+  return h`<details><summary><div class="t"><b>${o.activo || o.estrategia}</b><span>${t} · ${o.estrategia} · ${hora(o.ts)}</span></div>${o.pnl != null && h`<b class="${cls(o.pnl)}">${din(o.pnl, usdS)}</b>`}</summary><div class="det">${[o.precio != null && `Precio: ${num(o.precio)}`, o.motivo && `Motivo: ${o.motivo}`, o.minutos != null && `Duró ${o.minutos < 120 ? Math.round(o.minutos) + ' min' : num(o.minutos / 60) + ' h'}`,
+    d && `Por qué entró: ${d.cambio_1h >= 0 ? 'subió' : 'bajó'} ${num(Math.abs(d.cambio_1h))} % en 1 h, ${d.compras_1h} compras y ${d.ventas_1h} ventas, liquidez ${grande(d.liquidez)} $, ${num(d.edad_h)} h de vida.`, 'Dinero ficticio.'].filter(Boolean).join('\n')}${(o.simbolo || o.token) && h`\n<button class="btn" style="margin-top:12px" data-ir="${o.simbolo ? 'm/' + enc(o.simbolo) : 'c/' + o.token}">Ver en el gráfico</button>`}</div></details>`;
+}
+function filaAbierta(p) {
+  const lo = p.stop, hi = p.objetivo, pos = lo && hi ? Math.max(0, Math.min(100, (p.actual - lo) / (hi - lo) * 100)) : null;
+  return h`<button class="caja" data-ir="${p.simbolo ? 'm/' + enc(p.simbolo) : 'c/' + p.token}"><div style="display:flex;gap:10px"><div class="t"><b>${p.activo}</b><span>${p.estrategia} · desde ${p.mercado === 'bolsa' ? dia(p.desde) : hora(p.desde)}</span></div><div class="n"><b class="${cls(p.cambio)}">${pct(p.cambio)}</b><span class="mu">${din(p.importe)}</span></div></div>${pos != null && h`<div class="barra"><i style="left:${pos}%"></i></div>`}<div class="ext"><span>${lo ? `Stop ${num(lo)}` : 'Sin stop'}</span><span>Ahora ${num(p.actual)}</span>${hi && h`<span>Objetivo ${num(hi)}</span>`}</div></button>`;
+}
+const suma = (l, f) => l.reduce((s, x) => s + (f(x) || 0), 0);
+
+// ---------- pantallas ----------
+const S = {clase: 'favoritos', rango: '6M', vela: 'D', ia: 'chat', an: 'senales', op: 'abiertas', av: 'eventos', comp: ['^GSPC', 'BTC-USD'], cr: '1A', q: ''};
+let ajustes = null; const chat = [];
+const cargarAjustes = async () => { const d = await pedir('perfil'); ajustes = d.ajustes; return d; };
+const P = {
+  async inicio() {
+    const d = await pedir('inicio'), s = d.salud, viejo = !s.ultimo_ciclo || Date.now() / 1000 - s.ultimo_ciclo > 900, nivel = viejo ? 'PROBLEMA' : s.nivel;
+    const txt = {OK: 'Todo funciona', AVISO: 'Funciona, con avisos', PROBLEMA: viejo ? 'El motor está parado' : 'Hay un problema'}[nivel], bol = d.carteras.filter(c => c.pausable), ref = d.carteras.find(c => !c.pausable);
+    const vc = suma(d.estrategias, e => e.patrimonio.adverso), cc = suma(d.estrategias, e => e.capital), vb = suma(bol, c => c.valor), cb = suma(bol, c => c.capital), act = d.estrategias.filter(e => e.estado === 'activa').length, rc = d.abiertas.filter(x => x.mercado === 'cripto');
+    return h`<button class="caja" data-ir="salud"><div class="estado ${nivel}"><i></i><div class="t"><b>${txt}</b><span>En la nube, sin tu ordenador · último ciclo ${hace(s.ultimo_ciclo)}</span></div></div></button>
+<div class="dos"><button class="caja" data-op="resultados"><span class="mini">Bolsa simulada</span><div class="cifra">${din(vb, x => usd(x, 0))}</div><span class="${cls(vb - cb)}">${pct(vb / cb - 1)}</span><div class="mini">referencia ${pct(ref.rent)}</div></button><button class="caja" data-op="resultados"><span class="mini">Meme coins simuladas</span><div class="cifra">${din(vc)}</div><span class="${cls(vc - cc)}">${pct(vc / cc - 1, 1)}</span><div class="mini">hoy ${din(d.hoy, usdS)}</div></button></div>
+${d.alertas.length > 0 && h`<h2>Alertas <small>últimas 48 h</small></h2><div class="lista">${d.alertas.slice(0, 3).map(a => h`<button class="fila" data-ir="avisos"><div class="t"><b class="w">${a.titulo}</b><span>${hace(a.ts)}</span></div>${prio(a.prioridad)}</button>`)}</div>`}
+<h2>Mercados <small>${d.abiertos} de ${d.vigilados} abiertos</small></h2><div class="lista">${d.clave.map(filaActivo)}</div>
+<h2>Operaciones abiertas <small>${d.abiertas.length}</small></h2>${d.abiertas.length ? h`<div class="lista">${(rc.length ? [...rc, ...d.abiertas.filter(x => x.mercado === 'bolsa')] : [...d.abiertas]).slice(0, 4).map(p => h`<button class="fila" data-ir="${p.simbolo ? 'm/' + enc(p.simbolo) : 'c/' + p.token}"><div class="t"><b>${p.activo}</b><span>${p.estrategia}</span></div><div class="n"><b class="${cls(p.cambio)}">${pct(p.cambio)}</b><span class="mu">${din(p.importe)}</span></div></button>`)}</div>` : vacio('Ninguna ahora mismo.')}
+<h2>Lo que más se sale de lo normal</h2><div class="lista">${d.movimientos.map(filaActivo)}</div>
+<h2>Trabajando para ti</h2><div class="lista">${linea('Simulador de meme coins', `${act} de ${d.estrategias.length} estrategias activas · cada minuto`, et(act ? 'up' : 'or', act ? 'Activo' : 'Parado'))}${linea('Vigilante de mercados', `50 activos · ${hace(s.servicios.Cotizaciones)}`, et('up', 'Activo'))}${linea('Comunicados oficiales', `Fed, BCE y Banco de Inglaterra · ${hace(s.servicios['Comunicados de bancos centrales'])}`, et('up', 'Activo'))}${linea('Laboratorio de estrategias', `Última prueba ${hace(s.servicios.Laboratorio)}`, et('up', 'Semanal'))}</div><p class="p">Precios reales, dinero ficticio. Los resultados descuentan los costes del peor caso.</p>`;
+  },
+  async mercados() {
+    const [d] = await Promise.all([pedir('mercados'), cargarAjustes()]), favs = new Set(ajustes.favoritos); if (S.clase === 'favoritos' && !favs.size) S.clase = 'indice';
+    const ops = [favs.size && ['favoritos', 'Favoritos'], ...Object.entries(d.clases), ['memes', 'Meme coins']].filter(Boolean); let c;
+    if (S.q) { const q = S.q.toLowerCase(), l = d.activos.filter(a => (a.nombre + ' ' + a.simbolo).toLowerCase().includes(q)); c = l.length ? h`<div class="lista">${l.map(filaActivo)}</div>` : vacio('Ningún activo vigilado con ese nombre.'); }
+    else if (S.clase === 'memes') { const m = await pedir('monedas'); c = m.length ? h`<div class="lista">${m.map(x => h`<button class="fila" data-ir="c/${x.token}"><div class="t"><b>${x.simbolo || x.token.slice(0, 4) + '…' + x.token.slice(-4)}</b><span>${grande(x.vol_h1)} $ en 1 h · liquidez ${grande(x.liq)} $</span></div><div class="n"><b>${num(x.precio)}</b><span class="${cls(x.ch_h1)}">${x.ch_h1 == null ? '—' : pct(x.ch_h1 / 100, 1)} 1 h</span></div></button>`)}</div><p class="p">Las 40 con más volumen entre las miradas en la última hora. Los nombres se copian y engañan: lo único fiable es la dirección.</p>` : vacio('No hay monedas miradas en la última hora.'); }
+    else c = h`<div class="lista">${d.activos.filter(a => S.clase === 'favoritos' ? favs.has(a.simbolo) : a.clase === S.clase).map(filaActivo)}</div><p class="p">Actualizado ${hace(d.actualizado)}. La línea son los últimos 30 días. Algunas bolsas llegan con 15 minutos de retraso.</p>`;
+    return h`<div style="display:flex;gap:8px;margin:4px 0"><input id="buscar" type="search" placeholder="Buscar" aria-label="Buscar activo" value="${S.q}" autocomplete="off"><button class="btn" style="margin:0" data-ir="comparar">Comparar</button></div>${!S.q && seg('clase', ops, S.clase)}${c}`;
+  },
+  async m(sym) {
+    const [d] = await Promise.all([pedir('mercado/' + sym), cargarAjustes()]), fav = ajustes.favoritos.includes(d.simbolo), c = d.precio / d.anterior - 1, v = d.valoracion, m = v && v.metricas;
+    titulo(d.nombre, true, h`<button class="ico" data-fav="${d.simbolo}" aria-label="Favorito" aria-pressed="${String(fav)}" style="color:var(--${fav ? 'or' : 'mu'})">${svg('estrella')}</button>`);
+    despues = () => pintarMercado(d); const N = {tendencia: 'Seguir la tendencia', ruptura: 'Ruptura de máximos', reversion: 'Comprar caídas'};
+    return h`<div class="precio">${num(d.precio)}</div><div class="${cls(c)}">${pct(c)} hoy <span class="mu">· ${hora(d.hora)}</span></div><div class="graf" id="g"></div>
+${seg('rango', ['1D', '1M', '6M', '1A', '5A'].map(x => [x, x]), S.rango, 'mini')}${S.rango !== '1D' && h`${seg('tipo', [['velas', 'Velas'], ['linea', 'Línea'], ['area', 'Área'], ['D', 'Diario'], ['S', 'Semanal'], ['M', 'Mensual']], [PREF.tipo, S.vela], 'mini')}${seg('ind', [['vol', 'Volumen'], ['ema20', 'EMA 20'], ['sma50', 'Media 50'], ['sma200', 'Media 200'], ['boll', 'Bollinger'], ['niv', 'Soportes'], ['tend', 'Tendencia'], ['ops', 'Entradas y salidas'], ['rsi', 'RSI'], ['macd', 'MACD'], ['volat', 'Volatilidad']], PREF.ind, 'mini ind')}`}
+<div><button class="btn ia" data-pregunta="Explícame ${d.nombre}">Preguntar a la IA</button><button class="btn" data-comparar="${d.simbolo}">Comparar</button></div>
+${d.posiciones.length > 0 && h`<h2>Posición simulada</h2><div class="lista">${d.posiciones.map(p => linea(p.cartera, `Entrada ${num(p.entrada)}${p.stop ? ` · stop ${num(p.stop)}` : ''}`, h`<b class="${cls(d.precio - p.entrada)}">${pct(d.precio / p.entrada - 1)}</b>`))}</div>`}
+<h2>Datos</h2><div class="caja">${cif([[num(d.rsi), `RSI de 14 días${d.rsi > 70 ? ' (muy comprado)' : d.rsi < 30 ? ' (muy vendido)' : ''}`], [d.volatilidad == null ? '—' : nf(0).format(d.volatilidad * 100) + ' %', 'volatilidad anual'], [num(d.media50), 'media de 50 días'], [num(d.media200), 'media de 200 días'], [`${num(d.bajo)} – ${num(d.alto)}`, 'rango de hoy'], [d.volumen ? grande(d.volumen) : '—', 'volumen de hoy']])}${d.alto52 > d.bajo52 && h`<div class="barra"><i style="left:${Math.max(0, Math.min(100, (d.precio - d.bajo52) / (d.alto52 - d.bajo52) * 100))}%"></i></div><div class="ext"><span>Mín. del año ${num(d.bajo52)}</span><span>Máx. ${num(d.alto52)}</span></div>`}</div>
+${d.senales && h`<h2>Qué dicen las estrategias</h2><div class="lista">${Object.keys(N).map(k => linea(N[k], '', d.senales[k] ? et('up', 'Estaría dentro') : et('', 'Fuera')))}</div><p class="p">Son reglas de una simulación, no recomendaciones. En 10 años ninguna superó a comprar y mantener.</p>`}
+${v && h`<h2>Valoración <small>estimada con cuentas oficiales</small></h2><div class="caja"><b>${may(v.estado)}</b><div class="p">${may(v.motivo)}</div>${m.valor_neutral != null && cif([[usd(m.valor_pesimista), 'valor pesimista'], [usd(m.valor_neutral), 'valor neutral'], [usd(m.valor_optimista), 'valor optimista'], [num(m.per), 'PER']])}</div>`}
+${d.eventos.length > 0 && h`<h2>Eventos detectados</h2><div class="lista">${d.eventos.map(e => linea(e.titulo, hora(e.ts) + (e.causa ? ' · ' + e.causa : ''), prio(e.prioridad)))}</div>`}`;
+  },
+  async c(tok) {
+    const d = await pedir('moneda/' + enc(tok)), u = d.serie.at(-1); titulo(d.simbolo || 'Meme coin', true);
+    despues = () => { const des = new Date().getTimezoneOffset() * 60, x = d.serie.map(r => [Math.round(r[0] / 1000) - des, r[1], r[1], r[1], r[1], r[3]]).filter((r, i, a) => !i || r[0] > a[i - 1][0]);
+      Graf.principal($('#g'), x, {tipo: 'area', ind: new Set(['ops']), fmt: num, pct, fecha: t => hora(t + des), marcas: d.operaciones.map(o => ({t: Math.round(o.ts / 1000) - des, compra: o.tipo === 'open', texto: o.tipo === 'open' ? 'Compra' : 'Venta'}))}); };
+    return h`<div class="precio">${u ? num(u[1]) : '—'}</div><div class="mu">${u ? `Visto ${hace(u[0])} · liquidez ${grande(u[2])} $` : 'Sin datos'}</div><div class="graf" id="g"></div>${d.operaciones.length > 0 && h`<h2>Operaciones simuladas</h2><div class="lista">${d.operaciones.map(o => linea(o.tipo === 'open' ? 'Compra' : 'Venta', `${o.estrategia} · ${hora(o.ts)} · ${num(o.precio)}`, o.pnl != null && h`<b class="${cls(o.pnl)}">${din(o.pnl, usdS)}</b>`))}</div>`}<h2>Dirección</h2><div class="caja mono">${tok}</div><p class="p">Las meme coins pueden desaparecer de golpe. El sistema solo las usa con dinero ficticio.</p>`;
+  },
+  async comparar() {
+    titulo('Comparar', true); const l = await pedir('mercados'), ds = await Promise.all(S.comp.map(s => pedir('mercado/' + enc(s))));
+    despues = () => { const n = {'1M': 31, '6M': 183, '1A': 366, '5A': 1827}[S.cr], d0 = new Date(Date.now() - n * 864e5).toISOString().slice(0, 10); Graf.comparar($('#g'), ds.map(d => { const b = d.barras.filter(x => x[0] >= d0), k = b[0]?.[4]; return {n: d.nombre, d: b.map(x => [x[0], (x[4] / k - 1) * 100])}; }), {fmt: v => pct(v / 100, 1), fecha: dia, base: 0, aria: 'Comparación de rentabilidad'}); };
+    return h`<div class="graf" id="g"></div>${seg('cr', ['1M', '6M', '1A', '5A'].map(x => [x, x]), S.cr, 'mini')}<p class="p">Cambio desde el inicio del periodo. Elige hasta tres.</p><h2>Activos</h2><div class="lista">${l.activos.map(a => { const on = S.comp.includes(a.simbolo); return h`<button class="fila" data-comp="${a.simbolo}" aria-pressed="${String(on)}"><div class="t"><b>${a.nombre}</b><span>${l.clases[a.clase]}</span></div>${on ? et('azul', 'En el gráfico') : et('', 'Añadir')}</button>`; })}</div>`;
+  },
+  async ia() {
+    const tabs = seg('ia', [['chat', 'Asistente'], ['analisis', 'Análisis'], ['dev', 'Desarrollo']], S.ia);
+    if (S.ia === 'chat') return h`${tabs}<div class="chat" aria-live="polite">${chat.length ? chat.map(m => m.yo ? h`<div class="yo">${m.t}</div>` : h`<div class="el">${m.t}<small>Calculado con reglas sobre tus datos. ${m.q && h`<button class="azul" data-claude="${m.q}">Preguntar a Claude</button>`}</small></div>`) : h`<div class="el">Pregúntame por tus resultados, tus riesgos o cualquiera de los 50 activos.<small>Solo consulta: no puedo operar ni cambiar nada. Respondo con reglas; para razonar o buscar noticias, uso el botón que abre Claude con tus datos.</small></div>`}</div><div class="seg" style="margin-top:14px">${Asistente.SUGERENCIAS.map(q => h`<button data-pregunta="${q}">${q}</button>`)}</div><form class="pregunta" id="fq"><input id="q" placeholder="Escribe una pregunta" aria-label="Pregunta" autocomplete="off" maxlength="300"><button class="btn ia">Enviar</button></form>`;
+    if (S.ia === 'dev') { const l = await pedir('propuestas'); return h`${tabs}<div class="caja"><b>Pide un cambio en la app</b><div class="p">Se guarda aquí como propuesta. Nada cambia solo: Claude Code la prepara y la prueba, y tú decides si se publica.</div><form id="fp"><label for="txt">Qué quieres cambiar</label><textarea id="txt" maxlength="2000" minlength="5" required></textarea><button class="btn pr an" style="margin-top:10px">Guardar propuesta</button></form></div>${l.length > 0 && h`<h2>Propuestas</h2>${l.map(p => h`<details><summary><div class="t"><b>${p.texto}</b><span>${hora(p.ts)}</span></div>${et({hecha: 'up', aceptada: 'azul', rechazada: 'dn', deshecha: 'or'}[p.estado] || '', may(p.estado))}</summary><div class="det">${p.texto}${p.nota ? `\n\nNota: ${p.nota}` : ''}<div style="margin-top:12px"><button class="btn ia" data-code="${p.texto}">Enviar a Claude Code</button>${p.estado !== 'aceptada' && h`<button class="btn" data-prop="${p.id}" data-v="aceptada">Aceptar</button>`}${p.estado !== 'rechazada' && h`<button class="btn" data-prop="${p.id}" data-v="rechazada">Rechazar</button>`}${p.estado === 'aceptada' && h`<button class="btn" data-prop="${p.id}" data-v="hecha">Marcar hecha</button>`}</div></div></details>`)}`}<h2>Permisos de la IA</h2><div class="lista">${[['Consulta', 'Leer datos y resultados', 'up', 'Permitido'], ['Análisis', 'Explicar y comparar', 'up', 'Permitido'], ['Propuesta', 'Guardar cambios pedidos', 'up', 'Permitido'], ['Desarrollo', 'Cambiar la app, solo desde Claude Code', 'or', 'Con tu permiso'], ['Ejecución', 'Operar con dinero real', 'dn', 'Bloqueado']].map(([a, b, c, d]) => linea(a, b, et(c, d)))}</div>`; }
+    const d = await pedir('analisis'), N = {tendencia: 'Tendencia', ruptura: 'Ruptura', reversion: 'Caídas'};
+    const V = {
+      senales: () => d.comparacion.length ? h`<div class="lista">${d.comparacion.map(x => h`<button class="fila" data-ir="m/${enc(x.simbolo)}"><div class="t"><b>${x.nombre}</b><span>${Object.keys(N).filter(k => x.senales[k]).map(k => N[k]).join(', ') || 'Ninguna estrategia dentro'}${x.valoracion ? ` · ${x.valoracion}` : ''}</span>${x.contradicciones.map(c => h`<span class="or">${c}</span>`)}</div>${et(x.a_favor > 1 ? 'azul' : '', `${x.a_favor} de 3`)}</button>`)}</div><p class="p">Cuántas de las tres estrategias estarían dentro, y dónde se contradicen los métodos.</p>` : vacio('Se calcula cada mañana a las 8:00.'),
+      empresas: () => h`<div class="lista">${d.valoraciones.map(x => h`<button class="fila" data-ir="m/${enc(x.simbolo)}"><div class="t"><b>${x.nombre}</b><span>${may(x.motivo)}</span></div>${et({'posible infravalorada': 'up', cara: 'dn', 'posible trampa de valor': 'or'}[x.estado] || '', x.estado)}</button>`)}</div><p class="p">Estimación con cuentas oficiales y tres escenarios. Pequeños cambios en el crecimiento la mueven mucho.</p>`,
+      lab: () => h`${d.laboratorio.map(l => h`<div class="caja"><div style="display:flex;gap:10px;align-items:center"><b style="flex:1">${l.nombre}</b>${et(l.veredicto === 'validada' ? 'up' : 'or', l.veredicto)}</div><div class="p">${l.idea}</div>${cif([[nf(2).format(l.sharpe_fuera), 'rentabilidad/riesgo'], [nf(2).format(l.sharpe_comprar_mantener), 'de no hacer nada'], [pct(l.caida_max_fuera, 0), 'peor caída media'], [l.operaciones_fuera, 'operaciones de prueba']])}<div class="p">${may(l.motivo)}</div></div>`)}<p class="p">Última prueba: ${dia(d.laboratorio_ts)}. Se repite cada semana con 10 años de historia.</p>`,
+      hip: () => d.hipotesis.lista.length ? h`${d.hipotesis.lista.map(x => h`<div class="caja"><b>${x.activo}</b> ${et('', x.resultado ? x.resultado.resultado : 'abierta')}<div class="p">${x.tesis || ''}</div></div>`)}` : vacio('Ninguna oportunidad ha pasado las cinco comprobaciones todavía. El filtro es estricto a propósito.'),
+      inv: () => h`<div class="caja"><b>Grandes inversores seguidos</b><div class="p">${d.inversores.seguidos.join(', ')}. Se avisa cuando publican sus posiciones, cada trimestre.</div></div>${d.inversores.ultimos.map(x => h`<div class="caja">${x.titulo}<div class="p">${hora(x.ts)}</div></div>`)}<h2>Datos oficiales</h2><div class="lista">${d.macro.map(x => linea(x.nombre, x.periodo, h`<b>${num(x.valor)}</b>`))}</div>`,
+      motores: () => h`<div class="lista">${[['Simulador de meme coins', 'Cinco reglas con tres niveles de costes', 1], ['Detector de anomalías', 'Compara cada activo con su propio histórico', 1], ['Laboratorio', 'Prueba reglas con 10 años de datos', 1], ['Valoración de empresas', 'Cuentas oficiales de la SEC', 1], ['Carteras simuladas', 'Tres estrategias y una referencia', 1], ['Claude', 'Botón con tus datos, o conectado desde Perfil', 2], ['IA de pago dentro de la app', 'Descartada: tendría coste', 0]].map(([a, b, c]) => linea(a, b, et(['', 'up', 'azul'][c], ['No conectada', 'En marcha', 'Bajo demanda'][c])))}</div>`,
+      informes: async () => { const l = await pedir('informes'); return l.length ? h`<div class="lista">${l.map(x => h`<button class="fila" data-ir="informe/${enc(x.id)}"><div class="t"><b>${x.tipo}</b><span>${dia(x.fecha)}</span></div></button>`)}</div>` : vacio('El diario sale a las 8:00 y el semanal, los viernes a las 20:30.'); }
+    };
+    return h`${tabs}${seg('an', [['senales', 'Comparación'], ['empresas', 'Empresas'], ['lab', 'Laboratorio'], ['hip', 'Oportunidades'], ['inv', 'Inversores y macro'], ['motores', 'Motores'], ['informes', 'Informes']], S.an, 'mini')}${await V[S.an]()}`;
+  },
+  async informe(id) {
+    const r = await pedir('informe/' + id), d = r.datos; titulo(r.tipo, true);
+    const cab = h`<p class="mu" style="margin:4px 2px 12px">${dia(r.fecha)}</p><div class="caja">${d.resumen.map((x, i) => h`<div style="${i ? 'margin-top:9px' : 'font-weight:600'}">${x}</div>`)}</div>`, ev = d.eventos.length > 0 && h`<h2>Hechos detectados</h2><div class="lista">${d.eventos.map(e => linea(e.titulo, hora(e.ts), prio(e.prioridad)))}</div>`;
+    const cart = h`<h2>Carteras de bolsa</h2><div class="lista">${d.carteras.map(c => linea(c.nombre, din(c.valor), h`<b class="${cls(c.rent)}">${pct(c.rent)}</b>`))}</div>`;
+    if (r.tipo === 'Informe diario') return h`${cab}<h2>Bolsas</h2><div class="lista">${d.indices.map(filaActivo)}</div><h2>Lo que más se salió de lo normal</h2><div class="lista">${d.movimientos.map(filaActivo)}</div>${ev}${cart}<h2>Meme coins</h2><div class="lista">${d.estrategias.map(e => linea(e.nombre, `${e.operaciones} operaciones`, din(e.valor)))}</div><p class="p">Hecho por el sistema con sus datos, sin investigar noticias.</p>`;
+    despues = () => Graf.comparar($('#g'), [...d.estrategias].filter(e => !e.control).sort((a, b) => b.patrimonio.adverso - a.patrimonio.adverso).slice(0, 2).concat(d.estrategias.filter(e => e.control)).map(e => ({n: e.nombre, d: seguido(e.curva)})), {fmt: v => usd(v), fecha: hora, base: 25, horas: true});
+    return h`${cab}<h2>Dinero ficticio por estrategia <small>las dos mejores y el azar</small></h2><div class="graf" id="g"></div>${d.estrategias.map(e => h`<div class="caja"><div style="display:flex;gap:10px"><b style="flex:1">${e.nombre}</b><b class="${cls(e.patrimonio.adverso - 25)}">${din(e.patrimonio.adverso)}</b></div><div class="p">${e.explicacion}</div>${cif([[usdS(e.semana.resultado), 'esta semana', cls(e.semana.resultado)], [`${e.ganadas} de ${e.operaciones}`, 'ganadas en total'], [usd(e.patrimonio.optimista), 'con costes buenos'], [e.supera_control == null ? 'Es la referencia' : e.supera_control ? 'Sí' : 'No', '¿supera al azar?']])}</div>`)}${cart}${d.mejores.length > 0 && h`<h2>Mejores operaciones</h2><div class="lista">${d.mejores.map(o => linea(o.activo, `${o.estrategia} · ${o.motivo}`, h`<b class="${cls(o.pnl)}">${din(o.pnl, usdS)}</b>`))}</div><h2>Peores operaciones</h2><div class="lista">${d.peores.map(o => linea(o.activo, `${o.estrategia} · ${o.motivo}`, h`<b class="${cls(o.pnl)}">${din(o.pnl, usdS)}</b>`))}</div>`}${ev}<p class="p">El sistema estuvo en marcha el ${nf(0).format(d.cobertura * 100)} % de la semana. Todo es dinero ficticio.</p>`;
+  },
+  async operaciones() {
+    const d = await pedir('operaciones'), c = d.abiertas.filter(x => x.mercado === 'cripto'), b = d.abiertas.filter(x => x.mercado === 'bolsa');
+    const V = {
+      abiertas: () => d.abiertas.length ? h`${c.length > 0 && h`<h2>Meme coins</h2>${c.map(filaAbierta)}`}${b.length > 0 && h`<h2>Bolsa y otros mercados</h2>${b.map(filaAbierta)}`}` : vacio('No hay posiciones abiertas.'),
+      historial: () => d.historial.length ? h`${d.historial.slice(0, 120).map(filaOp)}` : vacio('Aún no hay operaciones.'),
+      resultados: () => {
+        despues = () => { let j = false; for (const e of d.estrategias) { const el = document.getElementById('g-' + e.id); if (el) { Graf.comparar(el, [{n: e.nombre, d: seguido(d.curva[e.id])}], {junto: j, bajo: true, fmt: v => usd(v), fecha: hora, base: 25, horas: true}); j = true; } } for (const e of d.carteras) { const el = document.getElementById('g-' + e.id); if (el) { Graf.comparar(el, [{n: e.nombre, d: e.valores}], {junto: j, bajo: true, fmt: v => usd(v, 0), fecha: dia, base: 10000}); j = true; } } };
+        return h`${d.estrategias.map(e => h`<div class="caja"><div style="display:flex;gap:10px;align-items:center"><b style="flex:1">${e.nombre}</b>${et(ESTADO[e.estado], e.estado)}</div><div class="p">${e.explicacion}</div>${cif([[din(e.patrimonio.adverso), 'de 25 $', cls(e.patrimonio.adverso - 25)], [`${e.ganadas} de ${e.operaciones}`, 'ganadas'], [usd(e.patrimonio.base), 'con costes normales'], [usd(e.patrimonio.optimista), 'con costes buenos']])}${e.operaciones > 0 && h`<div class="graf" id="g-${e.id}"></div>`}</div>`)}<h2>Bolsa y otros mercados</h2>${d.carteras.map(x => h`<div class="caja"><div style="display:flex;gap:10px;align-items:center"><b style="flex:1">${x.nombre}</b><b class="${cls(x.rent)}">${pct(x.rent)}</b></div>${x.valores.length > 1 && h`<div class="graf" id="g-${x.id}"></div>`}<div class="p">Costes pagados: ${usd(x.costes)}. Ventas cerradas: ${x.cerradas}, ${x.ganadoras} ganadoras.</div></div>`)}`;
+      },
+      riesgo: () => h`<div class="caja"><span class="mini">Dinero real en riesgo</span><div class="cifra">0 $</div><div class="p">El sistema no puede operar con dinero real.</div></div><h2>Si todo cae hasta su stop <small>ficticio</small></h2><div class="dos"><div class="caja"><span class="mini">Bolsa</span><div class="cifra">${din(suma(b, x => x.riesgo), x => usd(x, 0))}</div></div><div class="caja"><span class="mini">Meme coins</span><div class="cifra">${din(suma(c, x => x.riesgo))}</div></div></div>
+<h2>Límites de cada estrategia</h2>${d.estrategias.map(e => { const r = e.reglas, ab = c.filter(x => x.estrategia === e.nombre), us = suma(ab, x => x.importe) / e.capital; return h`<details><summary><div class="t"><b>${e.nombre}</b><span>Riesgo ${e.nivel_riesgo} · ${Math.round(us * 100)} % invertido</span></div>${et(ESTADO[e.estado], e.estado)}</summary><div class="det">${[`Compra ${usd(r.por_operacion)} cada vez, con ${r.max_abiertas} abiertas como mucho.`, `Vende al ganar ${nf(0).format(r.take_profit * 100)} %, al perder ${nf(0).format(r.stop_loss * 100)} % o a las ${num(r.max_horas).replace(',00', '')} horas.`, `Se para si pierde ${usd(r.perdida_diaria)} en un día.`, `Solo compra con más de ${grande(r.liquidez_min)} $ de liquidez.`].join('\n')}</div></details>`; })}<p class="p">Los límites no se pueden cambiar desde la app. Una caída brusca puede saltarse el stop y perder más.</p>`
+    };
+    return h`${!d.integro && h`<div class="caja dn">El registro de operaciones no supera su comprobación. Mira Salud.</div>`}${seg('op', [['abiertas', `Abiertas (${d.abiertas.length})`], ['historial', 'Historial'], ['resultados', 'Resultados'], ['riesgo', 'Riesgo']], S.op)}${V[S.op]()}<p class="p">Todo es dinero ficticio.</p>`;
+  },
+  async avisos() {
+    titulo('Alertas', true); const d = await pedir('avisos'); try { localStorage.setItem('ql-vistas', String(Date.now())); } catch { }
+    const l = S.av === 'eventos' ? d.eventos.map(e => h`<details><summary><div class="t"><b class="w">${e.titulo}</b><span>${hora(e.ts)}</span></div>${prio(e.prioridad)}</summary><div class="det">${[e.causa ? `Causa: ${e.causa}` : 'Causa sin investigar. Que algo sea raro no lo convierte en una oportunidad.', e.fuente && `Fuente: ${e.fuente}`].filter(Boolean).join('\n')}<div style="margin-top:12px"><button class="btn ia" data-claude="Investiga la causa de esto: ${e.titulo}">Investigar con Claude</button></div></div></details>`)
+      : d.enviados.map(a => h`<details><summary><div class="t"><b class="w">${a.titulo}</b><span>${hora(a.ts)} · ${a.enviado ? 'enviado al móvil' : 'no enviado'}</span></div>${prio(a.prioridad)}</summary><div class="det">${a.cuerpo}${a.enviado ? '' : `\n\nPor qué no se envió: ${a.motivo}`}</div></details>`);
+    return h`${seg('av', [['eventos', 'Detectado'], ['enviados', 'Avisos al móvil']], S.av)}${l.length ? l : vacio('Nada todavía.')}`;
+  },
+  async salud() {
+    titulo('Salud del sistema', true); const d = await pedir('salud');
+    return h`<div class="lista">${d.comprobaciones.map(c => linea(c.texto, '', et({OK: 'up', AVISO: 'or', PROBLEMA: 'dn'}[c.nivel], {OK: 'Bien', AVISO: 'Aviso', PROBLEMA: 'Problema'}[c.nivel])))}</div><h2>Última actualización</h2><div class="lista">${Object.entries(d.servicios).map(([k, t]) => linea(k, '', h`<span class="mu">${hace(t)}</span>`))}</div><h2>Uso del plan gratuito</h2><div class="caja">${[['Base de datos', d.mb, 500, 'MB'], ['DexScreener hoy', d.cupos.dexscreener || 0, 79000, 'consultas'], ['GeckoTerminal hoy', d.cupos.geckoterminal || 0, 11500, 'consultas']].map(([n, v, t, u]) => h`<div style="margin-bottom:14px"><div class="ext" style="margin:0"><span>${n}</span><span>${nf(0).format(v)} de ${nf(0).format(t)} ${u}</span></div><div class="uso"><i style="width:${Math.min(100, v / t * 100)}%"></i></div></div>`)}<div class="mini">Coste: 0 €. En marcha el ${d.cobertura == null ? '—' : nf(0).format(d.cobertura * 100)} % del último día.</div></div>${d.errores.length > 0 && h`<h2>Últimos fallos</h2>${d.errores.map(e => h`<div class="caja mono">${e.que}: ${JSON.stringify(e.detalle).slice(0, 300)}</div>`)}`}`;
+  },
+  async perfil() {
+    const [d, o] = await Promise.all([cargarAjustes(), pedir('operaciones')]), a = d.ajustes;
+    return h`<h2 style="margin-top:8px">Estrategias de meme coins</h2><div class="lista">${o.estrategias.filter(e => e.estado !== 'retirada').map(e => linea(e.nombre, e.control ? 'Compra al azar para comparar: no se puede pausar' : e.estado === 'detenida' ? 'Detenida por su límite de pérdidas' : e.explicacion, sw('e:' + e.id, !e.pausada, e.nombre, e.control)))}</div>
+<h2>Carteras de bolsa</h2><div class="lista">${o.carteras.filter(c => c.pausable).map(c => linea(c.nombre, c.pausada && !c.pausa_usuario ? 'En pausa por su límite de caída' : '', sw('c:' + c.id, !c.pausa_usuario, c.nombre)))}</div><p class="p">En pausa no compra nada nuevo, pero sigue vigilando lo que tiene.</p>
+<h2>Avisos al móvil</h2><div class="lista">${linea('Prioridad crítica', 'Llega siempre', et('', 'Siempre'))}${linea('Prioridad alta', 'Como mucho 6 al día', sw('avisos_alta', a.avisos_alta, 'Prioridad alta'))}${linea('Operaciones simuladas', '', sw('avisos_operaciones', a.avisos_operaciones, 'Operaciones simuladas'))}<div class="fila" style="flex-wrap:wrap"><div class="t"><b class="w">Horas de silencio</b><span>Solo lo crítico</span></div><div style="display:flex;gap:8px"><input type="time" id="s1" aria-label="Desde" value="${a.silencio_desde}"><input type="time" id="s2" aria-label="Hasta" value="${a.silencio_hasta}"></div></div></div><div style="margin-top:10px"><button class="btn" data-hacer="silencio">Guardar horas</button><button class="btn" data-hacer="probar">Enviar aviso de prueba</button></div><p class="p">${d.ntfy ? h`Llegan por la app ntfy aunque esta esté cerrada. Tu tema: <span class="mono">${d.ntfy}</span>` : 'Apagados mientras el ordenador sigue enviándolos, para que no lleguen dos veces.'}</p>
+<h2>Esta app</h2><div class="lista">${linea('Ocultar importes', 'Difumina el dinero en pantalla', sw('ocultar', PREF.ocultar, 'Ocultar importes'))}${linea('Texto y movimiento', 'Siguen los ajustes de accesibilidad del iPhone', '')}</div>
+<h2>Claude</h2><div class="caja"><b>Conecta tu app de Claude</b><div class="p">Crea una dirección privada para que Claude lea estos datos cuando le preguntes. Solo lectura: no puede cambiar ni operar nada. Si creas otra, la anterior deja de valer.</div><button class="btn ia an" style="margin-top:12px" data-hacer="claude">Crear dirección</button><div id="dir"></div></div>
+<h2>Dispositivos</h2><div class="lista">${d.dispositivos.map(x => linea(x.nombre + (x.este ? ' (este)' : ''), `Usado ${hace(x.visto)}`, h`<button class="et dn" style="min-height:36px" data-quitar="${x.id}">Quitar</button>`))}</div><div style="margin-top:10px"><button class="btn" data-hacer="codigo">Vincular otro</button><div id="cod"></div></div>
+<h2>Sistema</h2><div class="lista"><button class="fila" data-ir="salud"><div class="t"><b>Salud, servicios y consumo</b></div></button><button class="fila" data-hacer="copia"><div class="t"><b>Guardar copia de seguridad</b><span>Registros, ajustes e informes en un archivo</span></div></button>${linea('Dinero real', 'No existe en este sistema: solo simula', et('or', 'Bloqueado'))}</div>
+<h2>Actividad reciente</h2><div class="lista">${d.actividad.slice(0, 12).map(x => linea({ajuste: 'Ajuste cambiado', dispositivo_vinculado: 'Dispositivo vinculado', dispositivo_desvinculado: 'Dispositivo quitado', vinculo_fallido: 'Intento de acceso fallido', codigo_creado: 'Código creado', asistente_conectado: 'Dirección para Claude creada'}[x.accion] || x.accion, `${x.dispositivo || ''} · ${hora(x.ts)}`, ''))}</div><p class="p">Versión ${QL.version}. Gráficos: Lightweight Charts, de TradingView (tradingview.com), licencia Apache 2.0.</p>`;
+  },
+  async entrar() {
+    titulo('QuantLab');
+    return h`<form class="entrar" id="fv"><img src="icono-192.png" alt=""><h2 style="justify-content:center">Vincula este dispositivo</h2><p class="mu">Escribe tu código de un solo uso. Si vas a instalar la app, añádela antes a la pantalla de inicio y vincúlala desde allí.</p><label for="codigo">Código</label><input id="codigo" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" maxlength="12" required placeholder="xxxxx-xxxxx"><label for="nom">Nombre de este dispositivo</label><input id="nom" maxlength="40" value="${/iPhone|Android/.test(navigator.userAgent) ? 'Mi móvil' : 'Ordenador'}"><button class="btn pr">Vincular</button><p class="p dn" id="err" role="alert"></p></form>`;
+  }
+};
+const seguido = c => { let u = 0; const des = new Date().getTimezoneOffset() * 60; return c.map(([t, v]) => [u = Math.max(u + 1, Math.round(t / 1000) - des), v]); }; // tiempos crecientes y en hora local
+function pintarMercado(d) {
+  const g = $('#g'); if (!g) return; const des = new Date().getTimezoneOffset() * 60;
+  if (S.rango === '1D') { const u = d.intradia.at(-1)?.[0] || 0, x = d.intradia.filter(r => r[0] > u - 86400).map(r => [r[0] - des, r[1], r[1], r[1], r[1], 0]); return Graf.principal(g, x, {tipo: 'area', ind: new Set(), fmt: num, pct, fecha: t => hora(t + des), lineas: [{p: d.anterior, t: 'Cierre anterior', c: '#79828b'}]}); }
+  const b = Ind.agrupar(d.barras, S.vela), n = Math.ceil({'1M': 22, '6M': 126, '1A': 252, '5A': 1260}[S.rango] / {D: 1, S: 5, M: 21}[S.vela]), ops = PREF.ind.includes('ops');
+  Graf.principal(g, b, {tipo: PREF.tipo, ind: new Set(PREF.ind), fmt: num, pct, fecha: dia, diario: true, ver: Math.max(n, 8), anual: {D: 252, S: 52, M: 12}[S.vela], niveles: Ind.niveles(d.barras, d.precio), marcas: ops ? d.operaciones.map(o => ({t: o.dia, compra: o.lado === 'compra', texto: o.lado === 'compra' ? 'Compra' : 'Venta'})) : [],
+    lineas: ops ? d.posiciones.filter(p => p.stop).slice(0, 1).flatMap(p => [{p: p.entrada, t: 'Entrada', c: '#5b9bff'}, {p: p.stop, t: 'Stop', c: '#ef5b67'}]) : []});
+}
+// ---------- navegación ----------
+let despues = null, turno = 0;
+function titulo(t, atras, extra) {
+  $('#cab').innerHTML = val(h`${atras && h`<button class="ico" style="margin-left:-12px" data-atras aria-label="Volver">${svg('atras')}</button>`}<h1>${t}</h1>${extra || h`<span class="sim">Simulado</span>`}${!atras && t !== 'QuantLab' && h`<button class="ico" data-ir="avisos" aria-label="Alertas">${svg('avisos')}<span id="nal"></span></button>`}`); alertas();
+}
+function alertas() { const e = guardado.leer('inicio'), v = Number(localStorage.getItem('ql-vistas') || 0), n = e ? e.d.alertas.filter(a => Date.parse(a.ts) > v).length : 0, el = $('#nal'); if (el) { el.className = n ? 'punto' : ''; el.textContent = n || ''; } }
+const partes = () => { const p = location.hash.replace(/^#\//, '').split('/'); return P[p[0]] ? [p[0], p.slice(1).join('/')] : ['inicio', '']; };
+async function pintar(suave) {
+  const [p, arg] = partes(), mio = ++turno, vista = $('#vista'); despues = null; sinRed = null;
+  if (!suave) { if (NAV[p]) titulo(NAV[p]); vista.innerHTML = '<div class="car"></div>'.repeat(4); scrollTo(0, 0); }
+  $('#nav').hidden = p === 'entrar'; const sel = DENTRO[p] || p;
+  $('#nav').innerHTML = val(Object.entries(NAV).map(([k, t]) => h`<button class="${k}" data-ir="${k}" ${k === sel ? new Html('aria-current="page"') : ''}>${svg(k)}${t}</button>`));
+  try {
+    const v = await P[p](p === 'c' ? decodeURIComponent(arg) : arg); if (mio !== turno) return;
+    const ab = suave ? [...document.querySelectorAll('details[open] summary')].map(e => e.textContent) : [], sc = [...document.querySelectorAll('.seg')].map(e => e.scrollLeft), y = scrollY;
+    Graf.limpiar(); vista.innerHTML = val(v); vista.classList.toggle('entra', !suave);
+    document.querySelectorAll('.seg').forEach((e, i) => { e.scrollLeft = suave ? sc[i] || 0 : 0; });
+    document.querySelectorAll('summary').forEach(e => { if (ab.includes(e.textContent)) e.parentElement.open = true; });
+    if (despues) despues(); if (suave) scrollTo(0, y); alertas();
+  } catch (e) {
+    if (mio !== turno) return;
+    if (e instanceof SinSesion) { location.hash = '#/entrar'; return; }
+    console.error(e);
+    if (!suave) vista.innerHTML = val(h`<div class="caja vacio">${e.message}<br><button class="btn" style="margin:14px 0 0" data-hacer="reintentar">Reintentar</button></div>`);
+  }
+  const b = $('#banda'); b.hidden = !sinRed; if (sinRed) b.textContent = `Sin conexión. Estos datos son de ${hora(sinRed)} y pueden estar desactualizados.`;
+}
+async function ajustar(c, ok) { try { ajustes = (await pedir('ajustes', c)).ajustes; tostada(ok || 'Guardado'); } catch (e) { tostada(e.message); } pintar(true); }
+async function preguntar(q) {
+  q = q.trim(); if (!q) return; S.ia = 'chat'; chat.push({yo: true, t: q}, {t: 'Mirando tus datos…'}); if (chat.length > 30) chat.splice(0, 2);
+  const ir = () => { $('.chat')?.lastElementChild?.scrollIntoView({block: 'nearest', behavior: 'smooth'}); };
+  if (partes()[0] !== 'ia') location.hash = '#/ia'; else { await pintar(true); ir(); }
+  let t; try { t = await Asistente.responder(q); } catch (e) { if (e instanceof SinSesion) { location.hash = '#/entrar'; return; } t = e.message; }
+  chat[chat.length - 1] = {t, q}; await pintar(true); ir();
+}
+const copiar = async t => { try { await navigator.clipboard.writeText(t); return true; } catch { return false; } };
+async function abrirClaude(q) { const w = window.open('about:blank', '_blank'); try { const t = await Asistente.contexto(q), u = 'https://claude.ai/new?q=' + enc(t.slice(0, 6000)); await copiar(t); w ? w.location = u : location.href = u; tostada('Texto copiado por si Claude no lo rellena solo'); } catch (e) { w?.close(); tostada(e.message); } }
+const HACER = {
+  reintentar: () => pintar(), silencio: () => ajustar({silencio_desde: $('#s1').value, silencio_hasta: $('#s2').value}, $('#s1').value && $('#s2').value ? 'Horas de silencio guardadas' : 'Horas de silencio quitadas'),
+  probar: async () => { try { await pedir('aviso-prueba', {}); tostada('Enviado. Debe llegarte por ntfy.'); } catch (e) { tostada(e.message); } },
+  codigo: async () => { try { const d = await pedir('codigo', {}); $('#cod').innerHTML = val(h`<div class="caja"><div class="cod">${d.codigo}</div><p class="p">Escríbelo en el otro dispositivo. Vale ${d.minutos} minutos y un solo uso.</p></div>`); } catch (e) { tostada(e.message); } },
+  claude: async () => { try { const d = await pedir('asistente', {}), ok = await copiar(d.url); $('#dir').innerHTML = val(h`<p class="mono" style="margin:12px 0 4px">${d.url}</p><p class="p">${ok ? 'Copiada. ' : ''}En claude.ai: Personalizar, Conectores, Añadir conector personalizado. Pégala y no la compartas: quien la tenga puede leer tus datos simulados.</p>`); } catch (e) { tostada(e.message); } },
+  copia: async () => { try { const d = await pedir('copia'), u = URL.createObjectURL(new Blob([JSON.stringify(d)], {type: 'application/json'})), a = Object.assign(document.createElement('a'), {href: u, download: `quantlab-${d.creada.slice(0, 10)}.json`}); a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); tostada('Copia preparada'); } catch (e) { tostada(e.message); } }
+};
+document.addEventListener('click', async ev => {
+  const e = ev.target.closest('button'); if (!e) return; const d = e.dataset;
+  if (d.op) { S.op = d.op; location.hash = '#/operaciones'; }
+  else if (d.ir) { ev.preventDefault(); d.ir === partes()[0] ? (scrollTo({top: 0, behavior: 'smooth'}), pintar(true)) : location.hash = '#/' + d.ir; }
+  else if ('atras' in d) history.length > 1 ? history.back() : location.hash = '#/inicio';
+  else if (d.s) { toque(); if (d.s === 'ind') pref({ind: PREF.ind.includes(d.v) ? PREF.ind.filter(x => x !== d.v) : [...PREF.ind, d.v]}); else if (d.s === 'tipo') d.v.length > 1 ? pref({tipo: d.v}) : S.vela = d.v; else S[d.s] = d.v; pintar(true); }
+  else if (d.fav) { const f = new Set(ajustes.favoritos); f.has(d.fav) ? f.delete(d.fav) : f.add(d.fav); toque(); ajustar({favoritos: [...f]}, f.has(d.fav) ? 'Añadido a favoritos' : 'Quitado de favoritos'); }
+  else if (d.comparar) { S.comp = [d.comparar, ...S.comp.filter(x => x !== d.comparar)].slice(0, 2); location.hash = '#/comparar'; }
+  else if (d.comp) { if (S.comp.includes(d.comp)) { if (S.comp.length > 1) S.comp = S.comp.filter(x => x !== d.comp); } else if (S.comp.length >= 3) return tostada('Quita uno antes: caben tres'); else S.comp.push(d.comp); pintar(true); }
+  else if (d.pregunta) preguntar(d.pregunta);
+  else if (d.claude) abrirClaude(d.claude);
+  else if (d.code) { await copiar(`En mi proyecto SolanaQuantLab (app en nube/app, servidor en nube/supabase), prepara este cambio. Antes haz copia, pruébalo, enséñamelo y espera mi sí para publicarlo. No toques límites de riesgo ni actives dinero real.\n\nCambio: ${d.code}`) ? tostada('Copiado. Pégalo en Claude Code.') : tostada('No se ha podido copiar'); }
+  else if (d.prop) { try { await pedir('propuestas', {id: +d.prop, estado: d.v}); } catch (x) { tostada(x.message); } pintar(true); }
+  else if (d.hacer) HACER[d.hacer]();
+  else if (d.quitar) { if (!confirm('¿Quitar este dispositivo? Tendrá que vincularse de nuevo.')) return; try { await pedir('desvincular', {id: +d.quitar}); } catch (x) { tostada(x.message); } pintar(true); }
+  else if (d.sw) {
+    const on = e.getAttribute('aria-checked') !== 'true', [t, id] = [d.sw.slice(0, 2), d.sw.slice(2)]; toque(); e.setAttribute('aria-checked', String(on));
+    if (d.sw === 'ocultar') return pref({ocultar: on});
+    if (t === 'e:' || t === 'c:') { const k = t === 'e:' ? 'estrategias_pausadas' : 'carteras_pausadas', s = new Set(ajustes[k]); on ? s.delete(id) : s.add(id); ajustar({[k]: [...s]}, on ? 'Reactivada. Se aplica en el próximo ciclo.' : 'En pausa. Se aplica en el próximo ciclo.'); } else ajustar({[d.sw]: on});
+  }
+});
+document.addEventListener('submit', async ev => {
+  ev.preventDefault(); const f = ev.target.id;
+  if (f === 'fq') { const q = $('#q').value; $('#q').value = ''; $('#q').blur(); preguntar(q); }
+  else if (f === 'fp') { try { await pedir('propuestas', {texto: $('#txt').value}); tostada('Propuesta guardada'); } catch (e) { return tostada(e.message); } pintar(true); }
+  else if (f === 'fv') { try { clave = (await pedir('vincular', {codigo: $('#codigo').value, nombre: $('#nom').value})).token; localStorage.setItem('ql-clave', clave); navigator.storage?.persist?.(); location.hash = '#/inicio'; } catch (e) { $('#err').textContent = e.message; } }
+});
+let tb; document.addEventListener('input', ev => { if (ev.target.id !== 'buscar') return; S.q = ev.target.value; clearTimeout(tb); tb = setTimeout(async () => { await pintar(true); const b = $('#buscar'); if (b) { b.focus(); b.setSelectionRange(S.q.length, S.q.length); } }, 250); });
+addEventListener('hashchange', () => pintar());
+const ocupado = () => /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName || '') || ['informe', 'entrar', 'm', 'c', 'comparar'].includes(partes()[0]) || $('#cod')?.innerHTML || $('#dir')?.innerHTML || $('#txt')?.value || (partes()[0] === 'operaciones' && S.op === 'resultados');
+setInterval(() => { if (document.visibilityState === 'visible' && !ocupado()) pintar(true); }, 60000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !ocupado()) pintar(true); });
+addEventListener('online', () => pintar(true)); addEventListener('offline', () => pintar(true));
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
+pref({}); pintar();
