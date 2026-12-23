@@ -27,7 +27,7 @@ const Graf = (() => {
   const limpiar = () => { vivos.forEach(v => { try { v.remove(); } catch { } }); vivos = []; };
   function crear(el, fmt, extra = {}) {
     const ch = L().createChart(el, {autoSize: true, layout: {background: {color: 'transparent'}, textColor: '#9da4ac', fontSize: 11, fontFamily: '-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif', panes: {separatorColor: '#23272c', enableResize: false}, attributionLogo: true},
-      grid: {vertLines: {visible: false}, horzLines: {color: '#1b1f23'}}, rightPriceScale: {borderVisible: false}, timeScale: {borderVisible: false, rightOffset: 3, minBarSpacing: .3}, localization: {locale: 'es-ES', priceFormatter: fmt},
+      grid: {vertLines: {visible: false}, horzLines: {color: '#1b1f23'}}, rightPriceScale: {borderVisible: false}, timeScale: {borderVisible: false, rightOffset: 7, minBarSpacing: .3}, localization: {locale: 'es-ES', priceFormatter: fmt},
       crosshair: {mode: 0, vertLine: {color: '#79828b', labelBackgroundColor: '#262a30'}, horzLine: {color: '#79828b', labelBackgroundColor: '#262a30'}}, handleScroll: {vertTouchDrag: false}, handleScale: {axisPressedMouseMove: false}, ...extra});
     vivos.push(ch); return ch;
   }
@@ -65,7 +65,7 @@ const Graf = (() => {
     ch.panes().forEach((p, i) => p.setStretchFactor(i ? 1 : 3));
     lectura(ch, lec, t, i => { const x = b[i], ant = b[i - 1], v = ant ? x[4] / ant[4] - 1 : null; return `<b>${o.fecha(x[0])}</b> · ${o.tipo === 'velas' ? `A ${fmt(x[1])} · Máx ${fmt(x[2])} · Mín ${fmt(x[3])} · C ${fmt(x[4])}` : fmt(x[4])}${v == null ? '' : ` · <span class="${v >= 0 ? 'up' : 'dn'}">${o.pct(v)}</span>`}${Object.entries(extra).map(([n, z]) => z[i] == null ? '' : ` · ${n} ${fmt(z[i])}`).join('')}${sub.map(([n, z]) => z[i] == null ? '' : ` · ${n} ${fmt(z[i])}`).join('')}`; });
     ley.innerHTML = leyenda.map(([k, n]) => `<span><i style="background:${k}"></i>${n}</span>`).join('');
-    if (o.ver && b.length > o.ver) ch.timeScale().setVisibleLogicalRange({from: b.length - o.ver, to: b.length + 2}); else ch.timeScale().fitContent();
+    if (o.ver && b.length > o.ver) ch.timeScale().setVisibleLogicalRange({from: b.length - o.ver, to: b.length + 7}); else ch.timeScale().fitContent();
   }
   /** Varias series sobre la misma base. series: [{n, d:[[t, v]]}] */
   function comparar(cont, series, o) {
