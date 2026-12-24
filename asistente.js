@@ -27,6 +27,10 @@ const Asistente = (() => {
     async mercados() {
       const d = await pedir('inicio'); return `${d.abiertos} de ${d.vigilados} mercados abiertos.\n\nReferencias:\n${d.clave.map(a => `• ${a.nombre}: ${num(a.precio)} (${pct(a.cambio)})`).join('\n')}\n\nLo que más se sale de lo normal:\n${d.movimientos.slice(0, 5).map(a => `• ${a.nombre}: ${pct(a.cambio)}${a.z != null ? `, ${num(Math.abs(a.z))} veces su día normal` : ''}`).join('\n')}`;
     },
+    async horarios() {
+      const d = await pedir('horarios'), x = d.dias.map(y => ({...y, mercados: y.mercados.filter(m => m.opera || m.id === 'madrid')})).filter(y => y.mercados.length).slice(0, 5);
+      return `${d.mercados.filter(m => m.estado && (m.opera || m.id === 'madrid')).map(m => `• ${m.nombre}: ${m.estado.abierto ? 'abierto' : 'cerrado'}${m.estado.motivo && !m.estado.abierto && m.estado.motivo !== 'Fuera de horario' ? ` (${m.estado.motivo})` : ''}, ${cuando(m.estado)}`).join('\n')}\n• Criptos: abiertas siempre\n\nPróximos festivos:\n${x.map(y => `• ${semana(diaFestivo(y.fecha))}: ${y.mercados.map(m => m.nombre.replace('Bolsa de ', '') + (m.cierra ? ` cierra a las ${soloH(m.cierra)}` : ' no abre')).join(', ')}`).join('\n')}`;
+    },
     async alertas() { const d = await pedir('avisos'), e = d.eventos.filter(x => ['critica', 'alta', 'media'].includes(x.prioridad)).slice(0, 6); return e.length ? `Lo último detectado:\n${e.map(x => `• ${x.titulo} (${hace(x.ts)})`).join('\n')}\n\nQue algo sea raro no significa que sea una oportunidad.` : 'No hay nada fuera de lo normal.'; },
     async barata() { const a = await pedir('analisis'), v = a.valoraciones.filter(x => x.estado === 'posible infravalorada'); return `${v.length ? `Según sus cuentas oficiales, por debajo del valor calculado:\n${v.map(x => `• ${x.nombre}: ${pct(x.margen, 0)} frente al escenario neutral`).join('\n')}` : 'Ninguna empresa sale barata con el cálculo actual.'}\n\nEs una estimación muy sensible al crecimiento que se suponga. No es una recomendación.`; },
     async lab() { const a = await pedir('analisis'); return a.laboratorio.map(l => `${l.nombre}: ${l.veredicto}. Rentabilidad/riesgo ${nf(2).format(l.sharpe_fuera)}, frente a ${nf(2).format(l.sharpe_comprar_mantener)} de comprar y no tocar.`).join('\n\n') + '\n\nMedido sobre 10 años de datos que la regla no había visto.'; },
@@ -41,12 +45,12 @@ const Asistente = (() => {
       return `${d.nombre}: ${num(d.precio)} (${pct(c)} hoy).\n${l.map(x => '• ' + x).join('\n')}\n\nLa causa del movimiento no la investigo yo: pregúntasela a Claude.`;
     }
   };
-  const REGLAS = [[/riesgo|perder|expos|peligro/, 'riesgo'], [/(gan|perd|hecho|opera|compr|vend).*\bhoy|\bhoy.*(gan|perd|hecho|opera)/, 'hoy'], [/mejor|peor|estrateg|cartera|activa|derivad|futuro|rentab|ganando|resultado/, 'mejor'], [/funciona|estado|salud|sistema|parado|error|fallo/, 'estado'],
+  const REGLAS = [[/festiv|horari|abiert|cerrad|a que hora|cuando (abre|cierra)|calendario|navidad/, 'horarios'], [/riesgo|perder|expos|peligro/, 'riesgo'], [/(gan|perd|hecho|opera|compr|vend).*\bhoy|\bhoy.*(gan|perd|hecho|opera)/, 'hoy'], [/mejor|peor|estrateg|cartera|activa|derivad|futuro|rentab|ganando|resultado/, 'mejor'], [/funciona|estado|salud|sistema|parado|error|fallo/, 'estado'],
     [/barat|infraval|cara|valorac|empresa/, 'barata'], [/laborat|prueba|10 anos|backtest|valid/, 'lab'], [/alert|aviso|raro|anomal|noticia/, 'alertas'], [/mercado|bolsa|mueve|sube|baja|pasa/, 'mercados'], [/hoy/, 'hoy']];
   return {
-    SUGERENCIAS: ['¿Funciona todo?', '¿He ganado algo hoy?', '¿Qué estrategia va mejor?', '¿Qué riesgo tengo?', '¿Qué pasa en los mercados?', '¿Hay algo raro?', '¿Qué empresas salen baratas?', 'Explícame Bitcoin'],
+    SUGERENCIAS: ['¿Funciona todo?', '¿He ganado algo hoy?', '¿Qué estrategia va mejor?', '¿Qué riesgo tengo?', '¿Qué pasa en los mercados?', '¿Cuándo abre la bolsa?', '¿Hay algo raro?', '¿Qué empresas salen baratas?', 'Explícame Bitcoin'],
     async responder(q) {
-      const a = await activoDe(q); if (a) return R.activo(a);
+      const hor = /festiv|horari|a que hora|cuando (abre|cierra)/.test(lim(q)), a = !hor && await activoDe(q); if (a) return R.activo(a);
       const r = REGLAS.find(([x]) => x.test(lim(q))); if (r) return R[r[1]]();
       return 'Esa pregunta no la sé responder con reglas. Prueba con una de las sugerencias, con el nombre de un activo, o pregúntasela a Claude con el botón de abajo: le paso los datos.';
     },
