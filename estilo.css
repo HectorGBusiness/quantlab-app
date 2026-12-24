@@ -69,3 +69,4 @@ input,textarea{width:100%;min-height:48px;padding:11px 14px;border-radius:14px;b
 @media (prefers-contrast:more){:root{--mu:#c4cad0;--ln:#4a5159}}
 #nal:empty{display:none}.dos .caja{display:flex;flex-direction:column;align-items:flex-start}.dos .reparto{width:100%}
 .caja .p{margin-left:0;margin-right:0}
+.cuatro{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px}.cuatro .caja{margin:0;padding:11px 8px;text-align:center;border-radius:16px}.cuatro b{display:block;margin:3px 0 1px;font-size:.92rem;font-variant-numeric:tabular-nums;white-space:nowrap}.cuatro .mini{font-size:.72rem;display:block}
