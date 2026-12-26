@@ -27,6 +27,10 @@ const Asistente = (() => {
     async mercados() {
       const d = await pedir('inicio'); return `${d.abiertos} de ${d.vigilados} mercados abiertos.\n\nReferencias:\n${d.clave.map(a => `• ${a.nombre}: ${num(a.precio)} (${pct(a.cambio)})`).join('\n')}\n\nLo que más se sale de lo normal:\n${d.movimientos.slice(0, 5).map(a => `• ${a.nombre}: ${pct(a.cambio)}${a.z != null ? `, ${num(Math.abs(a.z))} veces su día normal` : ''}`).join('\n')}`;
     },
+    async informe() {
+      const x = (await pedir('informes')).find(y => y.id.startsWith('semanal')); if (!x) return 'Todavía no hay ningún informe semanal. Sale los viernes a las 20:30.';
+      const { datos } = await pedir('informe/' + x.id); return `Informe semanal del ${dia(x.fecha)}:\n${datos.resumen.map(y => `• ${y}`).join('\n')}\n\nEl completo está en Inicio, apartado Informes.`;
+    },
     async horarios() {
       const d = await pedir('horarios'), x = d.dias.map(y => ({...y, mercados: y.mercados.filter(m => m.opera || m.id === 'madrid')})).filter(y => y.mercados.length).slice(0, 5);
       return `${d.mercados.filter(m => m.estado && (m.opera || m.id === 'madrid')).map(m => `• ${m.nombre}: ${m.estado.abierto ? 'abierto' : 'cerrado'}${m.estado.motivo && !m.estado.abierto && m.estado.motivo !== 'Fuera de horario' ? ` (${m.estado.motivo})` : ''}, ${cuando(m.estado)}`).join('\n')}\n• Criptos: abiertas siempre\n\nPróximos festivos:\n${x.map(y => `• ${semana(diaFestivo(y.fecha))}: ${y.mercados.map(m => m.nombre.replace('Bolsa de ', '') + (m.cierra ? ` cierra a las ${soloH(m.cierra)}` : ' no abre')).join(', ')}`).join('\n')}`;
@@ -45,12 +49,12 @@ const Asistente = (() => {
       return `${d.nombre}: ${num(d.precio)} (${pct(c)} hoy).\n${l.map(x => '• ' + x).join('\n')}\n\nLa causa del movimiento no la investigo yo: pregúntasela a Claude.`;
     }
   };
-  const REGLAS = [[/festiv|horari|abiert|cerrad|a que hora|cuando (abre|cierra)|calendario|navidad/, 'horarios'], [/riesgo|perder|expos|peligro/, 'riesgo'], [/(gan|perd|hecho|opera|compr|vend).*\bhoy|\bhoy.*(gan|perd|hecho|opera)/, 'hoy'], [/mejor|peor|estrateg|cartera|activa|derivad|futuro|rentab|ganando|resultado/, 'mejor'], [/funciona|estado|salud|sistema|parado|error|fallo/, 'estado'],
+  const REGLAS = [[/informe|resumen (semanal|de la semana)/, 'informe'], [/festiv|horari|abiert|cerrad|a que hora|cuando (abre|cierra)|calendario|navidad/, 'horarios'], [/riesgo|perder|expos|peligro/, 'riesgo'], [/(gan|perd|hecho|opera|compr|vend).*\bhoy|\bhoy.*(gan|perd|hecho|opera)/, 'hoy'], [/mejor|peor|estrateg|cartera|activa|derivad|futuro|rentab|ganando|resultado/, 'mejor'], [/funciona|estado|salud|sistema|parado|error|fallo/, 'estado'],
     [/barat|infraval|cara|valorac|empresa/, 'barata'], [/laborat|prueba|10 anos|backtest|valid/, 'lab'], [/alert|aviso|raro|anomal|noticia/, 'alertas'], [/mercado|bolsa|mueve|sube|baja|pasa/, 'mercados'], [/hoy/, 'hoy']];
   return {
     SUGERENCIAS: ['¿Funciona todo?', '¿He ganado algo hoy?', '¿Qué estrategia va mejor?', '¿Qué riesgo tengo?', '¿Qué pasa en los mercados?', '¿Cuándo abre la bolsa?', '¿Hay algo raro?', '¿Qué empresas salen baratas?', 'Explícame Bitcoin'],
     async responder(q) {
-      const hor = /festiv|horari|a que hora|cuando (abre|cierra)/.test(lim(q)), a = !hor && await activoDe(q); if (a) return R.activo(a);
+      const hor = /informe|resumen (semanal|de la semana)|festiv|horari|a que hora|cuando (abre|cierra)/.test(lim(q)), a = !hor && await activoDe(q); if (a) return R.activo(a);
       const r = REGLAS.find(([x]) => x.test(lim(q))); if (r) return R[r[1]]();
       return 'Esa pregunta no la sé responder con reglas. Prueba con una de las sugerencias, con el nombre de un activo, o pregúntasela a Claude con el botón de abajo: le paso los datos.';
     },
