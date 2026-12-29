@@ -56,7 +56,7 @@ const Graf = (() => {
     if (on('vol') && b.some(x => x[5])) { const v = ch.addSeries(L().HistogramSeries, {priceScaleId: 'v', priceLineVisible: false, lastValueVisible: false, priceFormat: {type: 'volume'}}); v.setData(b.map(x => ({time: x[0], value: x[5] || 0, color: x[4] >= x[1] ? 'rgba(37,181,124,.32)' : 'rgba(239,91,103,.32)'}))); ch.priceScale('v').applyOptions({scaleMargins: {top: .82, bottom: 0}, visible: false}); s.priceScale().applyOptions({scaleMargins: {top: .06, bottom: .2}}); }
     const pl = (p, title, color, st = 2) => p != null && s.createPriceLine({price: p, color, lineWidth: 1, lineStyle: st, axisLabelVisible: true, title});
     if (on('niv') && o.niveles) { pl(o.niveles.soporte?.p, 'Soporte', '#5f9e85'); pl(o.niveles.resistencia?.p, 'Resistencia', '#b0737a'); }
-    (o.lineas || []).forEach(l => pl(l.p, l.t, l.c, 0));
+    (o.lineas || []).forEach(l => pl(l.p, l.t, l.c, l.st ?? 0));
     if (o.marcas?.length) { const pos = o.marcas.map(m => { let i = t.findLastIndex(x => x <= m.t); return i < 0 ? null : {time: t[i], position: m.compra ? 'belowBar' : 'aboveBar', shape: m.compra ? 'arrowUp' : 'arrowDown', color: m.compra ? C.up : C.dn, text: m.texto}; }).filter(Boolean); pos.sort((x, y) => x.time < y.time ? -1 : x.time > y.time ? 1 : 0); L().createSeriesMarkers(s, pos); }
     let panel = 1; const sub = [];
     if (on('rsi')) { const v = Ind.rsi(c), r = linea(ch, t, v, C.a, {lineWidth: 1}, panel++); [30, 70].forEach(p => r.createPriceLine({price: p, color: '#4b535b', lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: ''})); sub.push(['RSI', v]); leyenda.push([C.a, 'RSI 14 (guías en 30 y 70)']); }

@@ -3,7 +3,7 @@
 Pantallas de un simulador de mercados con dinero ficticio. HTML, CSS y JavaScript sin compilación. GitHub Pages publica la rama `main`.
 
 - `index.html`: armazón y política de seguridad (CSP). `config.js`: dirección pública del servidor.
-- `app.js`: datos, navegación y pantallas (objeto `P`). `graficos.js`: indicadores y gráficos. `asistente.js`: respuestas con reglas.
+- `app.js`: datos, navegación y pantallas (objeto `P`). `graficos.js`: indicadores y gráficos. `asistente.js`: respuestas con reglas. `equipo.js`: pantallas de los diez agentes y el auditor.
 - `estilo.css`: colores y piezas. `sw.js`: funcionamiento sin conexión. `graficos-lib.js`: Lightweight Charts 5 (Apache 2.0), no editar.
 
 El motor, la base de datos y la API viven en Supabase y su código no está aquí. La app solo puede usar las rutas que ya existen.

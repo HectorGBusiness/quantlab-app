@@ -20,6 +20,10 @@ const Asistente = (() => {
       const o = await pedir('operaciones'), e = [...o.estrategias].sort((a, b) => b.patrimonio.adverso - a.patrimonio.adverso), k = e.find(x => x.control), ref = o.carteras.find(c => c.id === 'referencia');
       return (o.activa ? `Cartera activa, desde 100 $: ${E(o.activa.valor)} (${pct(o.activa.rent)}). Sin tocar nada serían ${E(o.activa.sin_tocar)}.\n${o.activa.grupos.map(g => `• ${g.nombre}: ${usdS(g.resultado)}, ${g.cerradas} cerradas`).join('\n')}\nComisiones: ${E(o.activa.costes)}.\n\n` : '') + `Meme coins, desde 25 $ y con los costes del peor caso:\n${e.map((x, i) => `${i + 1}. ${x.nombre}: ${E(x.patrimonio.adverso)}, ${x.operaciones} operaciones${x.estado !== 'activa' ? ` (${x.estado})` : ''}`).join('\n')}\n\nLa compra al azar va por ${E(k.patrimonio.adverso)}. Superarla es el mínimo para que una regla sirva de algo.\n\nBolsa, desde 10.000 $:\n${o.carteras.map(c => `• ${c.nombre}: ${pct(c.rent)}`).join('\n')}\n\nSolo con muchas operaciones (unas 100 por estrategia) se puede sacar una conclusión fiable.`;
     },
+    async equipo() {
+      const d = await pedir('equipo'); if (!d.inicio) return 'El equipo de agentes aún no ha empezado a trabajar.';
+      return `El equipo vale ${E(d.valor)} de 100.000 ficticios (${pct(d.rent)}); hoy, ${usdS(d.hoy)}.\n\nClasificación${d.provisional ? ' provisional' : ''}:\n${d.agentes.map(a => `${a.puesto ? a.puesto + '.' : '•'} ${a.nombre}: ${a.puesto ? `${pct(a.rent)}, ${a.abiertas} abiertas` : 'aún no ha operado'}${a.estado === 'trabajando' ? '' : ` (${a.estado})`}`).join('\n')}\n\nAuditor: ${d.auditor.revisadas} operaciones revisadas y ${d.auditor.incidencias} incidencias en siete días.${d.provisional ? `\n\nEs pronto para fiarse: faltan ${d.falta.dias} días de datos.` : ''}`;
+    },
     async riesgo() {
       const o = await pedir('operaciones'), c = o.abiertas.filter(x => x.mercado === 'cripto'), b = o.abiertas.filter(x => x.mercado === 'bolsa' && x.riesgo != null), s = l => l.reduce((t, x) => t + (x.riesgo || 0), 0), par = o.estrategias.filter(e => e.estado === 'detenida');
       return `Dinero real en riesgo: 0 $. Es una simulación.\n\nEn dinero ficticio, si todo cayera hasta su stop:\n${o.activa ? `• Cartera activa: ${E(s(o.abiertas.filter(x => x.mercado === 'activa')))}\n` : ''}• Meme coins: ${E(s(c))} en ${c.length} posiciones\n• Bolsa: ${E(s(b))} en ${b.length} posiciones${par.length ? `\n\nDetenidas por su límite de pérdidas: ${par.map(e => e.nombre).join(', ')}.` : ''}\n\nUna caída brusca puede saltarse el stop y perder más.`;
@@ -49,10 +53,10 @@ const Asistente = (() => {
       return `${d.nombre}: ${num(d.precio)} (${pct(c)} hoy).\n${l.map(x => '• ' + x).join('\n')}\n\nLa causa del movimiento no la investigo yo: pregúntasela a Claude.`;
     }
   };
-  const REGLAS = [[/informe|resumen (semanal|de la semana)/, 'informe'], [/festiv|horari|abiert|cerrad|a que hora|cuando (abre|cierra)|calendario|navidad/, 'horarios'], [/riesgo|perder|expos|peligro/, 'riesgo'], [/(gan|perd|hecho|opera|compr|vend).*\bhoy|\bhoy.*(gan|perd|hecho|opera)/, 'hoy'], [/mejor|peor|estrateg|cartera|activa|derivad|futuro|rentab|ganando|resultado/, 'mejor'], [/funciona|estado|salud|sistema|parado|error|fallo/, 'estado'],
+  const REGLAS = [[/equipo|agente|auditor|clasifica|ranking/, 'equipo'], [/informe|resumen (semanal|de la semana)/, 'informe'], [/festiv|horari|abiert|cerrad|a que hora|cuando (abre|cierra)|calendario|navidad/, 'horarios'], [/riesgo|perder|expos|peligro/, 'riesgo'], [/(gan|perd|hecho|opera|compr|vend).*\bhoy|\bhoy.*(gan|perd|hecho|opera)/, 'hoy'], [/mejor|peor|estrateg|cartera|activa|derivad|futuro|rentab|ganando|resultado/, 'mejor'], [/funciona|estado|salud|sistema|parado|error|fallo/, 'estado'],
     [/barat|infraval|cara|valorac|empresa/, 'barata'], [/laborat|prueba|10 anos|backtest|valid/, 'lab'], [/alert|aviso|raro|anomal|noticia/, 'alertas'], [/mercado|bolsa|mueve|sube|baja|pasa/, 'mercados'], [/hoy/, 'hoy']];
   return {
-    SUGERENCIAS: ['¿Funciona todo?', '¿He ganado algo hoy?', '¿Qué estrategia va mejor?', '¿Qué riesgo tengo?', '¿Qué pasa en los mercados?', '¿Cuándo abre la bolsa?', '¿Hay algo raro?', '¿Qué empresas salen baratas?', 'Explícame Bitcoin'],
+    SUGERENCIAS: ['¿Funciona todo?', '¿Cómo va el equipo?', '¿He ganado algo hoy?', '¿Qué estrategia va mejor?', '¿Qué riesgo tengo?', '¿Qué pasa en los mercados?', '¿Cuándo abre la bolsa?', '¿Hay algo raro?', '¿Qué empresas salen baratas?', 'Explícame Bitcoin'],
     async responder(q) {
       const hor = /informe|resumen (semanal|de la semana)|festiv|horari|a que hora|cuando (abre|cierra)/.test(lim(q)), a = !hor && await activoDe(q); if (a) return R.activo(a);
       const r = REGLAS.find(([x]) => x.test(lim(q))); if (r) return R[r[1]]();
