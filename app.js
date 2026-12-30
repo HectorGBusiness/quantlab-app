@@ -41,7 +41,13 @@ const memo = new Map(), guardado = {
   poner: (k, d) => { try { localStorage.setItem('ql:' + k, JSON.stringify({t: Date.now(), d})); } catch { for (const x of Object.keys(localStorage)) if (x.startsWith('ql:m')) localStorage.removeItem(x); } },
   borrar: () => { Object.keys(localStorage).filter(k => k.startsWith('ql:')).forEach(k => localStorage.removeItem(k)); memo.clear(); }
 };
-async function pedir(ruta, cuerpo, vale = 15000) { // vale: cuántos milisegundos sirve la última respuesta
+// Estas rutas leen el mismo historial del servidor: van de una en una, porque dos a la vez pueden hacer que lo cargue doble
+const EN_FILA = /^(inicio|operaciones|analisis|mercado\/|moneda\/)/; let fila = Promise.resolve();
+function pedir(ruta, cuerpo, vale) {
+  if (cuerpo !== undefined || !EN_FILA.test(ruta)) return pedirYa(ruta, cuerpo, vale);
+  const r = fila.then(() => pedirYa(ruta, cuerpo, vale)); fila = r.catch(() => { }); return r;
+}
+async function pedirYa(ruta, cuerpo, vale = 15000) { // vale: cuántos milisegundos sirve la última respuesta
   const post = cuerpo !== undefined, m = memo.get(ruta);
   if (!post && m && Date.now() - m.t < vale) return m.d; // varias pantallas piden lo mismo
   if (!clave && ruta !== 'vincular') throw new SinSesion();
