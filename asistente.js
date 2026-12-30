@@ -65,7 +65,7 @@ const Asistente = (() => {
     /** Texto con los datos del sistema para abrir Claude. Solo sale del móvil si el usuario lo pulsa. */
     async contexto(q) {
       const [e, m, r, s] = await Promise.all([R.estado(), R.mejor(), R.riesgo(), R.mercados()]); const a = q && await activoDe(q);
-      return `Eres mi analista. Uso QuantLab, un simulador con dinero ficticio. No opera con dinero real. Datos de ahora mismo:\n\n${e}\n\n${m}\n\n${r}\n\n${s}${a ? '\n\n' + await R.activo(a) : ''}\n\nBusca en internet si hace falta, cita las fuentes y separa hechos de opiniones. Explícalo en español sencillo.\n\nMi pregunta: ${q || 'Hazme un resumen y dime en qué debería fijarme.'}`;
+      return `Eres mi analista. Uso Thor, un simulador con dinero ficticio. No opera con dinero real. Datos de ahora mismo:\n\n${e}\n\n${m}\n\n${r}\n\n${s}${a ? '\n\n' + await R.activo(a) : ''}\n\nBusca en internet si hace falta, cita las fuentes y separa hechos de opiniones. Explícalo en español sencillo.\n\nMi pregunta: ${q || 'Hazme un resumen y dime en qué debería fijarme.'}`;
     }
   };
 })();
