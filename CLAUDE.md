@@ -15,4 +15,4 @@ El motor, la base de datos y la API viven en Supabase y su código no está aqu�
 4. No añadas funciones que operen con dinero real ni que cambien límites de riesgo.
 5. Distingue siempre lo real de lo simulado y no presentes el asistente como un modelo de lenguaje.
 6. Español sencillo. Comprueba a 375 y 430 px de ancho, sin desbordes, con `node --check` en cada archivo tocado.
-7. Al cambiar archivos, sube el número de `V` en `sw.js`. Para deshacer una versión, revierte su commit.
+7. Al cambiar archivos, sube a la vez el número de `V` en `sw.js` y el `?v=` de todos los archivos de `index.html`: sin eso, durante unos 10 minutos se mezclan archivos viejos y nuevos y la app falla. Para deshacer una versión, revierte su commit.
