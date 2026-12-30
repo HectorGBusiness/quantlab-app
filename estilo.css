@@ -1,4 +1,4 @@
-/* Verde y rojo son solo para ganar y perder. Cada cartera tiene su color: violeta (equipo), azul (bolsa), cian (cartera activa) y ámbar (meme coins). */
+/* Verde y rojo son solo para ganar y perder. Violeta es el equipo y ámbar, las meme coins. */
 :root{--bg:#090b0f;--s1:#11151b;--s2:#1a2028;--s3:#262e38;--ln:#1f2630;--tx:#f1f4f7;--mu:#9aa5b1;--up:#2abb82;--dn:#f0606c;--ia:#5b9bff;--or:#d9a441;--vi:#9085e9;--az:#3987e5;--ci:#159fb3;--am:#c98500;--r:18px;--nav:60px;color-scheme:dark}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html{font:-apple-system-body;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;background:var(--bg);-webkit-text-size-adjust:100%}
